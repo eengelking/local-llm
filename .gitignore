@@ -1,0 +1,5 @@
+# Secret: the Strata API key
+.strata-api-key
+# Machine state: the image version 'strata.sh update' last installed
+.strata-image
+.env
