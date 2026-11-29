@@ -2,7 +2,7 @@
 
 `strata.sh` runs a [Strata](https://github.com/niko1221/strata) local LLM server in a rootless podman container, so other tools and machines can use a model running on your own GPU.
 
-It was written for and tried on Bazzite with an NVIDIA RTX 4070.
+It was written for and tried on Bazzite with an NVIDIA RTX 4070. Nothing in it requires Bazzite, and it should work on other Linux distributions that meet the requirements below. See [Other distributions](#other-distributions) for what may differ.
 
 ## Requirements
 
@@ -10,8 +10,34 @@ It was written for and tried on Bazzite with an NVIDIA RTX 4070.
 - An NVIDIA GPU, driver 580 or newer, and the NVIDIA Container Toolkit set up so podman can use `--device nvidia.com/gpu=all`
 - `openssl` to generate the API key
 - `curl` and `jq` for `update`
-- `firewalld` for `expose` and `unexpose`
+- `ip` (from iproute2) so `env` can find this machine's address
+- `firewalld`, only for `expose` and `unexpose`
 - Tens of GB of free disk space for the model
+
+macOS, Windows, AMD and Intel GPUs, and Docker aren't supported by the script.
+
+## Other distributions
+
+Only Bazzite has been tried. These are the places another distribution is likely to differ.
+
+**GPU access.** The script passes the GPU to podman as `nvidia.com/gpu=all`, which needs a CDI specification. If `up` says the device can't be resolved, install the NVIDIA Container Toolkit and generate one:
+
+```sh
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+nvidia-ctk cdi list   # should include nvidia.com/gpu=all
+```
+
+You may need to generate it again after a driver update.
+
+**Firewall.** `expose` and `unexpose` only work with firewalld. Elsewhere, open the port with your own tool. With `ufw`, which Ubuntu uses:
+
+```sh
+sudo ufw allow 8080/tcp
+```
+
+**Locked memory.** `up` asks for unlimited locked memory (`--ulimit memlock=-1:-1`). Rootless podman can't grant more than your account is allowed. On the Bazzite machine it lowered the request to the account's limit, about 2 GB, and Strata ran normally. Check yours with `ulimit -Hl`.
+
+**Podman location.** If podman isn't at `/usr/bin/podman`, set `PODMAN` to its path.
 
 ## Quick start
 
