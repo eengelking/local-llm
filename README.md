@@ -98,6 +98,8 @@ For Strata's own instructions for a particular tool:
 | `purge` | Remove the container, data and API key (asks first) |
 | `help` | Show the commands and current settings |
 
+Output is colored in a terminal. It is plain when piped or redirected, when `TERM` is `dumb`, or when `NO_COLOR` is set. `env` and `key` are never colored.
+
 ## Settings
 
 Set these as environment variables.

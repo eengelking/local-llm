@@ -29,7 +29,24 @@ VARIANT="${STRATA_VARIANT:-cuda13}"    # cuda13 needs NVIDIA driver 580 or newer
 IMAGE_FILE="$HERE/.strata-image"
 IMAGE="${STRATA_IMAGE:-$(cat "$IMAGE_FILE" 2>/dev/null || echo "$REPO:0.2.23-$VARIANT")}"
 
-die() { echo "error: $*" >&2; exit 1; }
+# --- Output ----------------------------------------------------------------
+# Color only on a terminal, with a usable TERM and NO_COLOR unset. stdout and
+# stderr are checked separately, so a redirected stream stays plain.
+use_color() { [[ -t "$1" && "${TERM:-dumb}" != dumb && -z "${NO_COLOR:-}" ]]; }
+bold= dim= reset= red= green= yellow= cyan=
+if use_color 1; then
+  bold=$'\e[1m' dim=$'\e[2m' reset=$'\e[0m'
+  green=$'\e[32m' yellow=$'\e[33m' cyan=$'\e[36m' red=$'\e[31m'
+fi
+err_red= err_yellow= err_reset=
+if use_color 2; then
+  err_red=$'\e[31m' err_yellow=$'\e[33m' err_reset=$'\e[0m'
+fi
+
+info() { printf '%sinfo:%s %s\n' "$cyan" "$reset" "$*"; }
+ok()   { printf '%sok:%s   %s\n' "$green" "$reset" "$*"; }
+warn() { printf '%swarn:%s %s\n' "$err_yellow" "$err_reset" "$*" >&2; }
+die()  { printf '%serror:%s %s\n' "$err_red" "$err_reset" "$*" >&2; exit 1; }
 
 command -v "$PODMAN" >/dev/null || die "podman not found at $PODMAN"
 
@@ -40,7 +57,7 @@ ensure_key() {
   if [[ ! -s "$KEY_FILE" ]]; then
     umask 077
     openssl rand -hex 24 > "$KEY_FILE"
-    echo "Generated API key in $KEY_FILE"
+    ok "Generated API key in $KEY_FILE"
   fi
 }
 
@@ -60,7 +77,7 @@ cmd_up() {
   [[ -n "$VISION" ]] && env_args+=(-e "VISION=$VISION")
   # shellcheck disable=SC2206
   [[ -n "$EXTRA_ENV" ]] && env_args+=($EXTRA_ENV)
-  echo "Creating '$NAME' ($FAMILY / $MODEL, context $CONTEXT) from $IMAGE"
+  info "Creating '$NAME' ($FAMILY / $MODEL, context $CONTEXT) from $IMAGE"
   "$PODMAN" run -d --name "$NAME" --label "strata.extra-env=$EXTRA_ENV" \
     --device nvidia.com/gpu=all --security-opt label=disable \
     --restart unless-stopped \
@@ -68,9 +85,10 @@ cmd_up() {
     --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120 \
     -v "$(data_mount)" \
     "${env_args[@]}" "$IMAGE"
-  echo "Started. The first run downloads the model (tens of GB). Watch: $0 logs"
+  ok "Started. The first run downloads the model (tens of GB). Watch: $0 logs"
   if [[ "$BIND" != 127.0.0.1 ]]; then
-    echo "Listening on $BIND:$PORT. Open the firewall with: $0 expose   Client setup: $0 env"
+    info "Listening on $BIND:$PORT. Open the firewall with: $0 expose   Client setup: $0 env"
+    warn "Traffic is plain HTTP, including the API key. Use a trusted network."
   fi
 }
 
@@ -84,14 +102,14 @@ cmd_expose() {
   command -v firewall-cmd >/dev/null || die "firewall-cmd not found; open TCP $PORT manually"
   sudo firewall-cmd --add-port="$PORT/tcp"
   sudo firewall-cmd --permanent --add-port="$PORT/tcp"
-  echo "Opened TCP $PORT. Reach it at http://$(lan_ip):$PORT"
+  ok "Opened TCP $PORT. Reach it at http://$(lan_ip):$PORT"
 }
 
 cmd_unexpose() {
   command -v firewall-cmd >/dev/null || die "firewall-cmd not found"
   sudo firewall-cmd --remove-port="$PORT/tcp" || true
   sudo firewall-cmd --permanent --remove-port="$PORT/tcp"
-  echo "Closed TCP $PORT."
+  ok "Closed TCP $PORT."
 }
 
 cmd_start()   { exists || die "no container '$NAME'. Run: $0 up"; "$PODMAN" start "$NAME"; }
@@ -103,7 +121,7 @@ cmd_status() {
     "$PODMAN" ps -a --filter "name=^${NAME}$" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}\t{{.Image}}'
     running && echo && "$PODMAN" exec "$NAME" strata launch --status 2>&1 || true
   else
-    echo "No container '$NAME'."
+    info "No container '$NAME'."
   fi
 }
 
@@ -189,8 +207,8 @@ cmd_update() {
   exists && current="$(inspect '{{.ImageName}}')"
   echo "Installed: $current"
   echo "Target:    $target"
-  if [[ "$current" == "$target" ]]; then echo "Already up to date."; return 0; fi
-  [[ -z "$check" ]] || { echo "Run '$0 update' to install it."; return 0; }
+  if [[ "$current" == "$target" ]]; then ok "Already up to date."; return 0; fi
+  [[ -z "$check" ]] || { info "Run '$0 update' to install it."; return 0; }
 
   "$PODMAN" pull "$target"   # pull first: a failed download leaves the server running
   IMAGE="$target"
@@ -199,22 +217,25 @@ cmd_update() {
     "$PODMAN" rm -f -t 120 "$NAME"
     cmd_up
   else
-    echo "No container yet. Create it with: $0 up"
+    info "No container yet. Create it with: $0 up"
   fi
   echo "$target" > "$IMAGE_FILE"
-  echo "Updated. The model takes a minute to load: $0 status"
-  echo "To roll back: $0 update ${current##*:}" | sed "s/-$VARIANT\$//"
+  ok "Updated. The model takes a minute to load: $0 status"
+  local previous="${current##*:}"
+  info "To roll back: $0 update ${previous%-"$VARIANT"}"
 }
 
 cmd_delete() {
-  exists || { echo "No container '$NAME'."; return 0; }
-  echo "Removing container '$NAME' (model files in the data volume are kept)."
+  exists || { info "No container '$NAME'."; return 0; }
+  info "Removing container '$NAME' (model files in the data volume are kept)."
   "$PODMAN" rm -f -t 120 "$NAME"
+  ok "Removed."
 }
 
 cmd_purge() {
-  echo "This removes container '$NAME' AND the data ($DATA): downloaded models, presets, tuning."
-  [[ "$DATA" == /* ]] && echo "Folder: $DATA"
+  printf '%sThis removes container %s AND the data (%s): downloaded models, presets, tuning.%s\n' \
+    "$red$bold" "'$NAME'" "$DATA" "$reset"
+  [[ "$DATA" == /* ]] && printf '%sFolder: %s%s\n' "$red" "$DATA" "$reset"
   read -r -p "Type 'purge' to confirm: " ans
   [[ "$ans" == "purge" ]] || die "aborted"
   exists && "$PODMAN" rm -f -t 120 "$NAME"
@@ -224,37 +245,45 @@ cmd_purge() {
     "$PODMAN" volume exists "$DATA" && "$PODMAN" volume rm "$DATA"
   fi
   rm -f -- "$KEY_FILE" "$IMAGE_FILE"
-  echo "Purged."
+  ok "Purged."
 }
 
 cmd_help() {
+  local h="$bold$cyan" b="$bold" d="$dim" r="$reset"
   cat <<EOF
-Strata container manager  (name=$NAME  image=$IMAGE)
-Model: $FAMILY / $MODEL   Context: $CONTEXT   Listen: $BIND:$PORT   Data: $DATA
+${b}Strata container manager${r}  ${d}(name=$NAME  image=$IMAGE)${r}
+${d}Model: $FAMILY / $MODEL   Context: $CONTEXT   Listen: $BIND:$PORT   Data: $DATA${r}
 
-  up              create and start the container (downloads the model on first run)
-  start | stop | restart
-  status          container state and what Strata is serving
-  logs [N]        follow logs (last N lines, default 100)
-  plan [MODEL]    show what a model would download/need; changes nothing
-  expose          open the port in firewalld so other machines can connect (sudo)
-  unexpose        close it again
-  key             print the API key
-  env             print ANTHROPIC_* exports (with this machine's LAN IP) for a client
-                  (use the IPv4 address, not "localhost"; it resets until the model has loaded)
-  connect [ARGS]  run 'strata connect' in the container, e.g. connect opencode --check
-  shell [CMD]     exec into the container (default: bash)
-  pull            pull the image
-  update [VER]    upgrade to the newest release (or VER, e.g. 0.2.9) and recreate
+${h}Setup${r}
+  ${b}up${r}              create and start the container (downloads the model on first run)
+  ${b}plan [MODEL]${r}    show what a model would download/need; changes nothing
+  ${b}pull${r}            pull the image
+  ${b}update [VER]${r}    upgrade to the newest release (or VER, e.g. 0.2.9) and recreate
                   the container; settings, models and API key are kept
-  update --check  only report whether a newer release exists
-  delete          remove the container, KEEP models/data
-  purge           remove the container AND all data (asks to confirm)
+  ${b}update --check${r}  only report whether a newer release exists
 
-Override with env vars, e.g.:
-  STRATA_MODEL=IQ2_XS $0 up
+${h}Running${r}
+  ${b}start${r} | ${b}stop${r} | ${b}restart${r}
+  ${b}status${r}          container state and what Strata is serving
+  ${b}logs [N]${r}        follow logs (last N lines, default 100)
+  ${b}shell [CMD]${r}     exec into the container (default: bash)
+
+${h}Clients${r}
+  ${b}expose${r}          open the port in firewalld so other machines can connect (sudo)
+  ${b}unexpose${r}        close it again
+  ${b}key${r}             print the API key
+  ${b}env${r}             print ANTHROPIC_* exports (with this machine's LAN IP) for a client
+                  ${d}(use the IPv4 address, not "localhost"; it resets until the model has loaded)${r}
+  ${b}connect [ARGS]${r}  run 'strata connect' in the container, e.g. connect opencode --check
+
+${h}Removal${r}
+  ${b}delete${r}          remove the container, KEEP models/data
+  ${b}purge${r}           ${red}remove the container AND all data${r} (asks to confirm)
+
+${h}Override with env vars, e.g.:${r}
+  ${d}STRATA_MODEL=IQ2_XS $0 up
   STRATA_CONTEXT=128k $0 up
-  STRATA_VISION=off STRATA_DATA=\$HOME/strata-data $0 up
+  STRATA_VISION=off STRATA_DATA=\$HOME/strata-data $0 up${r}
 EOF
 }
 
