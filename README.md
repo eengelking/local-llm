@@ -31,7 +31,7 @@ Updating:
 
 `./strata.sh help` lists every command and the `STRATA_*` variables that change the model, context size, port and data location.
 
-The server listens on all network interfaces by default. Use `STRATA_BIND=127.0.0.1` to keep it on this machine.
+The server listens on all network interfaces by default. Use `STRATA_BIND=127.0.0.1` to keep it on this machine. Traffic is plain HTTP, including the API key, so only open it to a network you trust.
 
 ## Files that stay out of git
 

@@ -4,10 +4,10 @@
 set -euo pipefail
 
 # --- Settings (override with environment variables) -------------------------
-# Note: Homebrew's podman fails on this machine; use the system one.
+# Use the system podman: a Homebrew podman earlier in PATH may not work.
 PODMAN="${PODMAN:-/usr/bin/podman}"
-# Same reason: podman finds pasta (the rootless port forwarder) via PATH, and
-# Homebrew's copy comes first in a normal shell. Put the system binaries first.
+# Same reason: podman finds pasta (the rootless port forwarder) via PATH.
+# Put the system binaries first.
 export PATH="/usr/bin:$PATH"
 NAME="${STRATA_NAME:-strata}"
 FAMILY="${STRATA_FAMILY:-qwen}"
@@ -18,7 +18,7 @@ BIND="${STRATA_BIND:-0.0.0.0}"         # 0.0.0.0 = reachable on the LAN; 127.0.0
 VISION="${STRATA_VISION:-}"            # set to "off" to skip the picture reader
 EXTRA_ENV="${STRATA_EXTRA_ENV:-}"      # extra "-e NAME=value" flags, space separated
 # Data: a named podman volume by default. Set STRATA_DATA to a folder
-# (e.g. /var/home/eengelking/strata-data) to keep models there instead.
+# (e.g. $HOME/strata-data) to keep models there instead.
 DATA="${STRATA_DATA:-strata-data}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -119,7 +119,7 @@ cmd_env() {
   local host="127.0.0.1"
   [[ "$BIND" != 127.0.0.1 ]] && host="$(lan_ip)"
   cat <<EOF
-# Paste on the client machine (the key is a secret; this network is trusted only for testing):
+# Paste on the client machine (the key is a secret and travels over plain HTTP; use a trusted network):
 export ANTHROPIC_BASE_URL=http://$host:$PORT
 export ANTHROPIC_AUTH_TOKEN=$(cat "$KEY_FILE")
 # Use the IPv4 address, not "localhost": localhost tries ::1 first and Strata
@@ -254,7 +254,7 @@ Model: $FAMILY / $MODEL   Context: $CONTEXT   Listen: $BIND:$PORT   Data: $DATA
 Override with env vars, e.g.:
   STRATA_MODEL=IQ2_XS $0 up
   STRATA_CONTEXT=128k $0 up
-  STRATA_VISION=off STRATA_DATA=/var/home/eengelking/strata-data $0 up
+  STRATA_VISION=off STRATA_DATA=\$HOME/strata-data $0 up
 EOF
 }
 
